@@ -119,7 +119,7 @@ const LS_MSG = 'shenai_remote_messages_v1';
 const state = {
   code: '', cmdTopic: '', resTopic: '',
   messages: [], pending: {}, seen: new Set(),
-  lastTime: 0, lastPing: 0, connected: false,
+  lastTime: 0, lastPing: 0, connected: false, sending: false,
   streams: {}, relayErrors: {}, statusTimer: null
 };
 const $ = id => document.getElementById(id);
@@ -174,6 +174,10 @@ function loadMessages(){
 }
 function scrollBottom(){ requestAnimationFrame(()=>{ chatWrap.scrollTop = chatWrap.scrollHeight; }); }
 
+function updateSendBtn(){
+  const btn = $('sendBtn');
+  if (btn) btn.disabled = !state.connected || state.sending || Object.keys(state.pending || {}).length > 0;
+}
 function renderChat(){
   if (!state.messages.length) {
     chatEl.innerHTML = '<div class="welcome"><div class="ico">⌁</div><h2>已连接到你的 Rhino 了吗？</h2><p>在下面发一句话，电脑上的神犀 AI 就会在 Rhino 里执行；执行结果会回到这里。电脑端面板要保持打开。</p><div class="suggests">'+
@@ -182,6 +186,7 @@ function renderChat(){
       '<button data-p="帮我看一下当前视图并截图给我">截图看模型</button>'+
       '</div></div>';
     chatEl.querySelectorAll('.suggests button').forEach(b=>b.onclick=()=>{ inputEl.value=b.dataset.p; autoResize(); sendMessage(); });
+    updateSendBtn();
     return;
   }
   chatEl.innerHTML = '';
@@ -205,6 +210,7 @@ function renderChat(){
     chatEl.appendChild(wrap);
   });
   scrollBottom();
+  updateSendBtn();
 }
 
 function setConnectedUI(on){
@@ -213,6 +219,7 @@ function setConnectedUI(on){
   $('chatWrap').classList.toggle('hidden', !on);
   $('composerWrap').classList.toggle('hidden', !on);
   $('changeBtn').textContent = on ? '连接码' : '连接码';
+  updateSendBtn();
 }
 function updateStatusUI(){
   const dot=$('statusDot'), txt=$('statusText');
@@ -230,13 +237,22 @@ function autoResize(){ inputEl.style.height='auto'; inputEl.style.height=Math.mi
 inputEl.addEventListener('input', autoResize);
 inputEl.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMessage(); } });
 
+async function fetchWithTimeout(url, opts, ms){
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), ms);
+  try {
+    return await fetch(url, Object.assign({}, opts || {}, {signal: ctrl.signal}));
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function postCommandPayload(payload){
   let lastErr = null;
   for (let round = 0; round < 2; round++) {
     for (const base of NTFY_BASES) {
       try {
         // 公共 ntfy 镜像允许网页直接发布；消息带 HMAC 签名，中转站无法伪造指令
-        const r = await fetch(base + '/' + state.cmdTopic, {method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body: JSON.stringify(payload)});
+        const r = await fetchWithTimeout(base + '/' + state.cmdTopic, {method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body: JSON.stringify(payload)}, 8000);
         if (r.ok) {
           const j = await r.json().catch(()=>({}));
           if (j && j.time) state.lastTime = Math.max(state.lastTime, Math.max(0, Number(j.time) - 1));
@@ -269,40 +285,55 @@ async function sendMessage(){
   const text = inputEl.value.trim();
   if (!text) return;
   if (!state.connected || !state.code) return;
+  if (state.sending) { toast('正在发送，请稍等…'); return; }
+  if (Object.keys(state.pending || {}).length > 0) { toast('上一条指令还在执行，请等它完成后再发'); return; }
   if (!state.lastPing || Date.now()/1000 - state.lastPing > 50) {
     toast('电脑端还没上线：请先打开 Rhino 9 的神犀 AI 面板并开启云端远程控制');
   }
+  state.sending = true;
   inputEl.value=''; autoResize();
-  const userMsg={role:'user', content:text, ts:Date.now()};
-  state.messages.push(userMsg); saveMessages(); renderChat();
-  const mid = uid();
-  const ts = Math.floor(Date.now()/1000);
-  const sig = await hmacHex(state.code, mid + '.' + ts + '.' + text);
-  const payload = {id:mid, ts, text, sig};
-  const pending = {created: Date.now(), stage:'正在发送到云端…', acked:false, retryTimer:null, timeoutTimer:null};
-  state.pending[mid] = pending;
-  renderChat();
-  const pr = await postCommandPayload(payload);
-  if (!pr.ok) {
-    clearPendingTimers(pending);
-    delete state.pending[mid];
-    const msg = (pr.error && pr.error.message) || '网络错误';
-    state.messages.push({role:'assistant', content:'发送失败：'+msg+'（两个中转镜像都繁忙或限流，稍等几秒再发一次）', error:true, ts:Date.now()});
-    saveMessages(); renderChat(); return;
-  }
-  if (state.pending[mid] === pending) {
-    pending.stage = '已发送，等待电脑确认…';
+  let mid = '';
+  let pending = null;
+  try {
+    const userMsg={role:'user', content:text, ts:Date.now()};
+    state.messages.push(userMsg); saveMessages(); renderChat();
+    mid = uid();
+    const ts = Math.floor(Date.now()/1000);
+    const sig = await hmacHex(state.code, mid + '.' + ts + '.' + text);
+    const payload = {id:mid, ts, text, sig};
+    pending = {created: Date.now(), stage:'正在发送到云端…', acked:false, retryTimer:null, timeoutTimer:null};
+    state.pending[mid] = pending;
     renderChat();
-    armPendingTimeout(mid, 120000, '电脑端处理超时（可能模型响应慢或面板已关闭，请稍后重试）');
-    pending.retryTimer = setTimeout(async () => {
-      const cur = state.pending[mid];
-      if (cur && !cur.acked) {
-        cur.stage = '电脑还没确认，正在自动补发一次…';
-        renderChat();
-        const rr = await postCommandPayload(payload);
-        if (rr && rr.ok && state.pending[mid] === cur) { cur.stage = '已补发，等待电脑确认…'; renderChat(); }
-      }
-    }, 8000);
+    const pr = await postCommandPayload(payload);
+    if (!pr.ok) {
+      clearPendingTimers(pending);
+      delete state.pending[mid];
+      const msg = (pr.error && pr.error.message) || '网络错误';
+      state.messages.push({role:'assistant', content:'发送失败：'+msg+'（两个中转镜像都繁忙或限流，稍等几秒再发一次）', error:true, ts:Date.now()});
+      saveMessages(); return;
+    }
+    if (state.pending[mid] === pending) {
+      pending.stage = '已发送，等待电脑确认…';
+      renderChat();
+      armPendingTimeout(mid, 120000, '电脑端处理超时（可能模型响应慢或面板已关闭，请稍后重试）');
+      pending.retryTimer = setTimeout(async () => {
+        const cur = state.pending[mid];
+        if (cur && !cur.acked) {
+          cur.stage = '电脑还没确认，正在自动补发一次…';
+          renderChat();
+          const rr = await postCommandPayload(payload);
+          if (rr && rr.ok && state.pending[mid] === cur) { cur.stage = '已补发，等待电脑确认…'; renderChat(); }
+        }
+      }, 8000);
+    }
+  } catch(err) {
+    if (pending) clearPendingTimers(pending);
+    if (mid && state.pending[mid] === pending) delete state.pending[mid];
+    state.messages.push({role:'assistant', content:'发送出错：'+((err && err.message) || err), error:true, ts:Date.now()});
+    saveMessages();
+  } finally {
+    state.sending = false;
+    renderChat();
   }
 }
 
@@ -428,7 +459,7 @@ async function enterChat(save){
   await setCode(state.code);
   if (save) localStorage.setItem(LS_CODE, state.code);
   loadMessages();
-  state.pending = {}; state.seen = new Set();
+  state.pending = {}; state.seen = new Set(); state.sending = false;
   state.lastTime = Math.floor(Date.now()/1000) - 40;
   // 用服务时间尽量对齐：发消息时 POST 返回的 time 会校准；这里给 40s 余量
   state.lastPing = 0;
@@ -453,7 +484,7 @@ $('changeBtn').onclick = () => {
     stopStreams();
     if (state.statusTimer) clearInterval(state.statusTimer);
     setConnectedUI(false);
-    state.code=''; state.cmdTopic=''; state.resTopic=''; state.pending={}; state.lastTime=0; state.lastPing=0;
+    state.code=''; state.cmdTopic=''; state.resTopic=''; state.pending={}; state.lastTime=0; state.lastPing=0; state.sending=false;
     localStorage.removeItem(LS_CODE);
     $('codeInput').value=''; $('connectErr').textContent='';
   }
