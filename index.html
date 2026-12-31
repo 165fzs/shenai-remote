@@ -230,6 +230,41 @@ function autoResize(){ inputEl.style.height='auto'; inputEl.style.height=Math.mi
 inputEl.addEventListener('input', autoResize);
 inputEl.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMessage(); } });
 
+async function postCommandPayload(payload){
+  let lastErr = null;
+  for (let round = 0; round < 2; round++) {
+    for (const base of NTFY_BASES) {
+      try {
+        // 公共 ntfy 镜像允许网页直接发布；消息带 HMAC 签名，中转站无法伪造指令
+        const r = await fetch(base + '/' + state.cmdTopic, {method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body: JSON.stringify(payload)});
+        if (r.ok) {
+          const j = await r.json().catch(()=>({}));
+          if (j && j.time) state.lastTime = Math.max(state.lastTime, Math.max(0, Number(j.time) - 1));
+          return {ok:true};
+        }
+        lastErr = new Error('HTTP ' + r.status);
+      } catch(e) {
+        lastErr = e;
+      }
+    }
+    if (round === 0) await sleep(1200);
+  }
+  return {ok:false, error:lastErr};
+}
+function clearPendingTimers(p){
+  if (!p) return;
+  if (p.retryTimer) { clearTimeout(p.retryTimer); p.retryTimer = null; }
+  if (p.timeoutTimer) { clearTimeout(p.timeoutTimer); p.timeoutTimer = null; }
+}
+function armPendingTimeout(id, ms, stage){
+  const p = state.pending[id];
+  if (!p) return;
+  if (p.timeoutTimer) clearTimeout(p.timeoutTimer);
+  p.timeoutTimer = setTimeout(() => {
+    const cur = state.pending[id];
+    if (cur === p) { p.stage = stage || '电脑端处理超时（请确认面板仍然打开）'; renderChat(); }
+  }, ms);
+}
 async function sendMessage(){
   const text = inputEl.value.trim();
   if (!text) return;
@@ -244,44 +279,31 @@ async function sendMessage(){
   const ts = Math.floor(Date.now()/1000);
   const sig = await hmacHex(state.code, mid + '.' + ts + '.' + text);
   const payload = {id:mid, ts, text, sig};
-  state.pending[mid] = {created: Date.now(), stage:'已发送，等待电脑端执行'};
+  const pending = {created: Date.now(), stage:'正在发送到云端…', acked:false, retryTimer:null, timeoutTimer:null};
+  state.pending[mid] = pending;
   renderChat();
-  let posted = false, lastErr = null;
-  for (let round = 0; round < 2 && !posted; round++) {
-    for (const base of NTFY_BASES) {
-      try {
-        // 公共 ntfy 镜像允许网页直接发布；消息带 HMAC 签名，中转站无法伪造指令
-        const r = await fetch(base + '/' + state.cmdTopic, {method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body: JSON.stringify(payload)});
-        if (r.ok) {
-          const j = await r.json().catch(()=>({}));
-          if (j && j.time) state.lastTime = Math.max(state.lastTime, Math.max(0, Number(j.time) - 1));
-          posted = true;
-          break;
-        }
-        lastErr = new Error('HTTP ' + r.status);
-      } catch(e) {
-        lastErr = e;
-      }
-    }
-    if (!posted) {
-      if (state.pending[mid]) { state.pending[mid].stage = '中转站繁忙，正在切换线路重试…'; renderChat(); }
-      if (round === 0) await sleep(1500);
-    }
-  }
-  if (!posted) {
+  const pr = await postCommandPayload(payload);
+  if (!pr.ok) {
+    clearPendingTimers(pending);
     delete state.pending[mid];
-    const msg = (lastErr && lastErr.message) || '网络错误';
+    const msg = (pr.error && pr.error.message) || '网络错误';
     state.messages.push({role:'assistant', content:'发送失败：'+msg+'（两个中转镜像都繁忙或限流，稍等几秒再发一次）', error:true, ts:Date.now()});
     saveMessages(); renderChat(); return;
   }
-  if (state.pending[mid]) { state.pending[mid].stage = '已发送，等待电脑端执行'; renderChat(); }
-  const myPending = state.pending[mid];
-  setTimeout(()=>{
-    if (state.pending[mid] === myPending) {
-      myPending.stage = '电脑端暂未回复（请确认 Rhino 面板已打开且电脑在线）';
-      renderChat();
-    }
-  }, 45000);
+  if (state.pending[mid] === pending) {
+    pending.stage = '已发送，等待电脑确认…';
+    renderChat();
+    armPendingTimeout(mid, 120000, '电脑端处理超时（可能模型响应慢或面板已关闭，请稍后重试）');
+    pending.retryTimer = setTimeout(async () => {
+      const cur = state.pending[mid];
+      if (cur && !cur.acked) {
+        cur.stage = '电脑还没确认，正在自动补发一次…';
+        renderChat();
+        const rr = await postCommandPayload(payload);
+        if (rr && rr.ok && state.pending[mid] === cur) { cur.stage = '已补发，等待电脑确认…'; renderChat(); }
+      }
+    }, 8000);
+  }
 }
 
 function handleResMessage(msg){
@@ -290,7 +312,20 @@ function handleResMessage(msg){
   if (!p || typeof p !== 'object') return;
   if (p.type === 'ping') { state.lastPing = Number(p.ts) || Math.floor(Date.now()/1000); updateStatusUI(); return; }
   const id = String(p.id || '');
+  if (p.type === 'ack') {
+    const pend = state.pending[id];
+    if (pend) {
+      pend.acked = true;
+      if (pend.retryTimer) { clearTimeout(pend.retryTimer); pend.retryTimer = null; }
+      pend.stage = p.stage || '电脑已收到，正在执行…';
+      armPendingTimeout(id, 180000, '电脑端还在处理（模型响应较慢，可稍等或稍后重试）');
+      renderChat();
+    }
+    return;
+  }
   if (!id || !state.pending[id]) return;
+  const pend = state.pending[id];
+  clearPendingTimers(pend);
   delete state.pending[id];
   const actions = Array.isArray(p.actions) ? p.actions.slice(0,8) : [];
   state.messages.push({role:'assistant', content:p.reply || (p.ok ? '（电脑端没有返回文字）' : '执行失败'), actions, error: !p.ok, ts:Date.now()});
@@ -382,6 +417,12 @@ function startStreaming(){
   NTFY_BASES.forEach(base => { state.streams[base] = {ctrl:null, retry:0, timer:null}; openMirrorStream(base); });
   state.statusTimer = setInterval(updateStatusUI, 3000);
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.connected) { startStreaming(); updateStatusUI(); }
+});
+window.addEventListener('online', () => {
+  if (state.connected) { startStreaming(); updateStatusUI(); }
+});
 
 async function enterChat(save){
   await setCode(state.code);
