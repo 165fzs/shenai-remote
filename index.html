@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f7fb">
+<title>神犀 AI · 远程</title>
+<style>
+:root{--bg:#f5f7fb;--panel:#fff;--line:#e7eaf1;--text:#1b2130;--muted:#7b8497;--blue:#2f6bff;--blue2:#6a5cff;--green:#16a36a;--red:#e5484d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;line-height:1.55}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea{font:inherit}
+#app{display:flex;flex-direction:column;height:100dvh;max-width:760px;margin:0 auto;background:var(--panel);position:relative}
+.header{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.94);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+.logo{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:700;background:linear-gradient(135deg,var(--blue),var(--blue2));box-shadow:0 5px 14px rgba(47,107,255,.25);font-size:17px}
+.h-title{flex:1;min-width:0}
+.h-title b{display:block;font-size:15.5px;line-height:1.25}
+.h-title span{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);margin-top:2px}
+.dot{width:7px;height:7px;border-radius:50%;background:#b7c0d2;display:inline-block;flex:0 0 7px}
+.dot.on{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,106,.13)}
+.dot.off{background:#f0a020}
+.h-btn{border:1px solid #dfe5f1;background:#f7f9fd;border-radius:10px;padding:7px 10px;font-size:12px;color:#4d5b75;white-space:nowrap}
+.h-btn:hover{background:#eef3ff}
+
+/* 连接页 */
+.connect{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px 22px;text-align:center;gap:12px}
+.connect .big-logo{width:66px;height:66px;border-radius:21px;display:grid;place-items:center;color:#fff;font-size:31px;font-weight:700;background:linear-gradient(135deg,var(--blue),var(--blue2));box-shadow:0 14px 34px rgba(47,107,255,.28);margin-bottom:4px}
+.connect h1{font-size:22px;margin:0}
+.connect p{color:var(--muted);font-size:13px;margin:0;max-width:420px}
+.code-card{width:min(440px,100%);display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.code-card input{height:46px;border:1px solid #d9e1f0;border-radius:13px;padding:0 14px;font-family:Consolas,monospace;font-size:14px;outline:none;background:#fff;text-align:center}
+.code-card input:focus{border-color:#9db7ff;box-shadow:0 0 0 3px rgba(47,107,255,.10)}
+.code-card button{height:46px;border:0;border-radius:13px;background:linear-gradient(135deg,var(--blue),#5a67ff);color:#fff;font-weight:600;font-size:15px;box-shadow:0 6px 16px rgba(47,107,255,.23)}
+.connect .tips{font-size:11.5px;color:#9099ab;line-height:1.65;max-width:430px;margin-top:4px}
+.connect .err{color:var(--red);font-size:12.5px;min-height:18px}
+
+/* 聊天 */
+.chat-wrap{flex:1;overflow:auto;padding:16px 12px 8px;background:linear-gradient(180deg,#fbfcff,#f7f9fd)}
+.chat{display:flex;flex-direction:column;gap:14px;min-height:100%}
+.welcome{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 12px;color:var(--muted)}
+.welcome .ico{width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:#eaf0ff;color:var(--blue);font-size:25px;margin-bottom:12px;border:1px solid #dce6ff}
+.welcome h2{color:var(--text);font-size:18px;margin:0 0 6px}
+.welcome p{margin:0;font-size:12.5px;max-width:380px;line-height:1.7}
+.suggests{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-top:14px}
+.suggests button{border:1px solid #dfe6f4;background:#fff;border-radius:999px;padding:7px 11px;font-size:12px;color:#4c5a72}
+.msg{display:flex;gap:8px;max-width:100%}
+.msg.user{justify-content:flex-end}
+.avatar{width:28px;height:28px;border-radius:9px;flex:0 0 28px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;background:linear-gradient(135deg,var(--blue),var(--blue2));margin-top:2px}
+.bubble{max-width:84%;border-radius:16px;padding:10px 12px;font-size:14px;line-height:1.62;word-break:break-word}
+.msg.user .bubble{background:linear-gradient(135deg,var(--blue),#5867ff);color:#fff;border-bottom-right-radius:5px;box-shadow:0 4px 14px rgba(47,107,255,.16)}
+.msg.assistant .bubble{background:#fff;border:1px solid #e9edf5;border-bottom-left-radius:5px;color:#232a3a;box-shadow:0 2px 8px rgba(31,55,110,.04)}
+.msg.assistant.err .bubble{background:#fff5f5;border-color:#ffe0e0;color:#9f2f33}
+.bubble p{margin:0 0 6px}.bubble p:last-child{margin:0}
+.bubble pre{background:#121826;color:#e7edf9;border-radius:9px;padding:9px 10px;overflow:auto;font-size:12px;margin:7px 0}
+.bubble code{background:#e8ecf6;border-radius:4px;padding:1px 4px;font-size:12.5px;font-family:Consolas,monospace}
+.bubble pre code{background:transparent;padding:0;color:inherit}
+.actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.chip{font-size:11px;border-radius:999px;padding:2px 8px;background:#eef4ff;color:#2b58c9;border:1px solid #dbe6ff}
+.chip.err{background:#fff0f0;color:#c53a3e;border-color:#ffdada}
+.pending-tip{font-size:11.5px;color:var(--muted);margin-top:5px;display:flex;align-items:center;gap:5px}
+.typing i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#8fa6e8;margin-left:2px;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+
+/* 输入 */
+.composer-wrap{flex:0 0 auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
+.composer{display:flex;align-items:flex-end;gap:8px;border:1px solid #dfe5f1;border-radius:17px;padding:7px 8px 7px 12px;background:#fbfcff;box-shadow:0 4px 14px rgba(30,55,115,.05)}
+.composer:focus-within{border-color:#a9c0ff}
+#input{flex:1;border:0;outline:none;background:transparent;resize:none;max-height:110px;min-height:24px;font-size:15px;line-height:1.5;padding:3px 0}
+.send{width:36px;height:36px;border-radius:50%;border:0;background:linear-gradient(135deg,var(--blue),#5a67ff);color:#fff;font-size:18px;font-weight:700;display:grid;place-items:center;flex:0 0 36px;box-shadow:0 4px 11px rgba(47,107,255,.22)}
+.send:disabled{opacity:.45}
+.foot{text-align:center;color:#9aa3b5;font-size:10.5px;padding-top:6px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(12px);background:#1d2436;color:#fff;padding:8px 13px;border-radius:999px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:30;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="header">
+    <div class="logo">神</div>
+    <div class="h-title"><b>神犀 AI · 远程</b><span><i class="dot" id="statusDot"></i><span id="statusText">未连接电脑</span></span></div>
+    <button class="h-btn" id="changeBtn">连接码</button>
+  </header>
+
+  <section class="connect" id="connectView">
+    <div class="big-logo">神</div>
+    <h1>连接你电脑上的 Rhino 9</h1>
+    <p>输入电脑端神犀 AI 面板里的「连接码」。连上后你在这里发文字，电脑上的 Rhino 就会自动建模并回你消息。</p>
+    <div class="code-card">
+      <input id="codeInput" type="text" placeholder="SN-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button id="connectBtn" type="button">连接</button>
+      <div class="err" id="connectErr"></div>
+    </div>
+    <div class="tips">电脑端必须保持开机、联网，并打开 Rhino 9 → 输入 shenai → 面板里的「云端远程控制」开关打开。连接码只保存在本机浏览器；不需要在这里填模型 API Key。</div>
+  </section>
+
+  <section class="chat-wrap hidden" id="chatWrap">
+    <div class="chat" id="chat"></div>
+  </section>
+
+  <footer class="composer-wrap hidden" id="composerWrap">
+    <div class="composer">
+      <textarea id="input" rows="1" placeholder="发消息让电脑上的 Rhino 执行，比如：画一个 100×60×20 的长方体…"></textarea>
+      <button class="send" id="sendBtn" type="button">↑</button>
+    </div>
+    <div class="foot">电脑端 Rhino 须保持打开 · 指令通过云端中转，模型仍使用电脑上配置的 API Key</div>
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+'use strict';
+const NTFY = 'https://ntfy.envs.net';
+const LS_CODE = 'shenai_remote_code_v1';
+const LS_MSG = 'shenai_remote_messages_v1';
+const state = {
+  code: '', cmdTopic: '', resTopic: '',
+  messages: [], pending: {}, seen: new Set(),
+  lastTime: 0, lastPing: 0, connected: false,
+  pollTimer: null, statusTimer: null, pollBusy: false
+};
+const $ = id => document.getElementById(id);
+const chatEl = $('chat'), chatWrap = $('chatWrap'), inputEl = $('input');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function toast(msg,ms){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),ms||2000);}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+function uid(){return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+
+function renderMarkdown(text){
+  let s=esc(text||'');
+  const blocks=[];
+  s=s.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g,(_,l,c)=>{const i=blocks.length;blocks.push('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>');return '@@C'+i+'@@';});
+  s=s.replace(/`([^`\n]+)`/g,'<code>$1</code>');
+  s=s.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/^\s*[-*]\s+(.+)$/gm,'<li>$1</li>');
+  s=s.replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g,'<ul>$1</ul>');
+  s=s.split(/\n{2,}/).map(p=>/^@@C\d+@@$/.test(p.trim())?p:(/^<(ul|pre)/.test(p.trim())?p:'<p>'+p.replace(/\n/g,'<br>')+'</p>')).join('');
+  s=s.replace(/@@C(\d+)@@/g,(_,i)=>blocks[Number(i)]||'');
+  s=s.replace(/<p>\s*(<ul>[\s\S]*?<\/ul>)\s*<\/p>/g,'$1');
+  return s;
+}
+
+async function sha256Hex(str){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function hmacHex(key, msg){
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function setCode(code){
+  const c = String(code||'').trim();
+  state.code = c;
+  state.cmdTopic = 'shenai-c-' + (await sha256Hex(c + '|cmd')).slice(0, 28);
+  state.resTopic = 'shenai-r-' + (await sha256Hex(c + '|res')).slice(0, 28);
+}
+
+function saveMessages(){
+  try {
+    const arr = state.messages.slice(-40).map(m => ({role:m.role, content:m.content, actions:m.actions||[], error:!!m.error, ts:m.ts||Date.now()}));
+    localStorage.setItem(LS_MSG, JSON.stringify(arr));
+  } catch(e) {}
+}
+function loadMessages(){
+  try {
+    const raw = localStorage.getItem(LS_MSG);
+    if (raw) { const arr=JSON.parse(raw); if (Array.isArray(arr)) state.messages=arr; }
+  } catch(e) {}
+}
+function scrollBottom(){ requestAnimationFrame(()=>{ chatWrap.scrollTop = chatWrap.scrollHeight; }); }
+
+function renderChat(){
+  if (!state.messages.length) {
+    chatEl.innerHTML = '<div class="welcome"><div class="ico">⌁</div><h2>已连接到你的 Rhino 了吗？</h2><p>在下面发一句话，电脑上的神犀 AI 就会在 Rhino 里执行；执行结果会回到这里。电脑端面板要保持打开。</p><div class="suggests">'+
+      '<button data-p="看一下当前 Rhino 场景里有什么模型，告诉我数量和尺寸">看当前场景</button>'+
+      '<button data-p="画一个 100×60×20mm 的长方体，放在原点附近，倒圆角 2mm">画个长方体</button>'+
+      '<button data-p="帮我看一下当前视图并截图给我">截图看模型</button>'+
+      '</div></div>';
+    chatEl.querySelectorAll('.suggests button').forEach(b=>b.onclick=()=>{ inputEl.value=b.dataset.p; autoResize(); sendMessage(); });
+    return;
+  }
+  chatEl.innerHTML = '';
+  state.messages.forEach(m=>{
+    const wrap=document.createElement('div');
+    wrap.className='msg '+m.role+(m.error&&m.role==='assistant'?' assistant err':'');
+    if (m.role==='user') {
+      wrap.innerHTML='<div class="bubble"><p>'+esc(m.content).replace(/\n/g,'<br>')+'</p></div>';
+    } else {
+      let body=renderMarkdown(m.content||'');
+      if (m.actions && m.actions.length) body+='<div class="actions">'+m.actions.map(a=>'<span class="chip '+(a.ok===false?'err':'')+'">'+(a.ok===false?'⚠ ':'🔧 ')+esc(a.label||a.name||'')+'</span>').join('')+'</div>';
+      wrap.innerHTML='<div class="avatar">神</div><div class="bubble">'+body+'</div>';
+    }
+    chatEl.appendChild(wrap);
+  });
+  // pending items
+  Object.keys(state.pending).forEach(id=>{
+    const p=state.pending[id];
+    const wrap=document.createElement('div'); wrap.className='msg assistant';
+    wrap.innerHTML='<div class="avatar">神</div><div class="bubble"><span class="typing">'+(p.stage||'已发送，等待电脑端执行')+' <i></i><i></i><i></i></span></div>';
+    chatEl.appendChild(wrap);
+  });
+  scrollBottom();
+}
+
+function setConnectedUI(on){
+  state.connected = on;
+  $('connectView').classList.toggle('hidden', on);
+  $('chatWrap').classList.toggle('hidden', !on);
+  $('composerWrap').classList.toggle('hidden', !on);
+  $('changeBtn').textContent = on ? '连接码' : '连接码';
+}
+function updateStatusUI(){
+  const dot=$('statusDot'), txt=$('statusText');
+  if (!state.connected) { dot.className='dot'; txt.textContent='未连接电脑'; return; }
+  const ago = state.lastPing ? (Date.now()/1000 - state.lastPing) : 999;
+  if (ago < 35) { dot.className='dot on'; txt.textContent='电脑端 Rhino 在线'; }
+  else { dot.className='dot off'; txt.textContent='等待电脑端上线（请打开 Rhino 的神犀 AI 面板）'; }
+}
+function autoResize(){ inputEl.style.height='auto'; inputEl.style.height=Math.min(110,Math.max(24,inputEl.scrollHeight))+'px'; }
+inputEl.addEventListener('input', autoResize);
+inputEl.addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMessage(); } });
+
+async function sendMessage(){
+  const text = inputEl.value.trim();
+  if (!text) return;
+  if (!state.connected || !state.code) return;
+  if (!state.lastPing || Date.now()/1000 - state.lastPing > 35) {
+    toast('电脑端还没上线：请先打开 Rhino 9 的神犀 AI 面板并开启云端远程控制');
+  }
+  inputEl.value=''; autoResize();
+  const userMsg={role:'user', content:text, ts:Date.now()};
+  state.messages.push(userMsg); saveMessages(); renderChat();
+  const mid = uid();
+  const ts = Math.floor(Date.now()/1000);
+  const sig = await hmacHex(state.code, mid + '.' + ts + '.' + text);
+  const payload = {id:mid, ts, text, sig};
+  state.pending[mid] = {created: Date.now(), stage:'已发送，等待电脑端执行'};
+  renderChat();
+  try {
+    // 公共 ntfy 镜像允许网页直接发布；消息本身带 HMAC 签名，中转站无法伪造指令
+    const r = await fetch(NTFY + '/' + state.cmdTopic, {method:'POST', headers:{'Content-Type':'text/plain; charset=utf-8'}, body: JSON.stringify(payload)});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    const j = await r.json().catch(()=>({}));
+    if (j && j.time) state.lastTime = Math.max(state.lastTime, Math.max(0, Number(j.time) - 1));
+  } catch(e) {
+    delete state.pending[mid];
+    state.messages.push({role:'assistant', content:'发送失败：'+e.message+'。请检查网络后再试。', error:true, ts:Date.now()});
+    saveMessages(); renderChat(); return;
+  }
+  const myPending = state.pending[mid];
+  setTimeout(()=>{
+    if (state.pending[mid] === myPending) {
+      myPending.stage = '电脑端暂未回复（请确认 Rhino 面板已打开且电脑在线）';
+      renderChat();
+    }
+  }, 45000);
+}
+
+function handleResMessage(msg){
+  let p;
+  try { p = JSON.parse(msg.message || ''); } catch(e) { return; }
+  if (!p || typeof p !== 'object') return;
+  if (p.type === 'ping') { state.lastPing = Number(p.ts) || Math.floor(Date.now()/1000); updateStatusUI(); return; }
+  const id = String(p.id || '');
+  if (!id || !state.pending[id]) return;
+  delete state.pending[id];
+  const actions = Array.isArray(p.actions) ? p.actions.slice(0,8) : [];
+  state.messages.push({role:'assistant', content:p.reply || (p.ok ? '（电脑端没有返回文字）' : '执行失败'), actions, error: !p.ok, ts:Date.now()});
+  saveMessages(); renderChat();
+}
+
+async function pollOnce(){
+  if (!state.connected || !state.resTopic || state.pollBusy) return;
+  state.pollBusy = true;
+  try {
+    const since = state.lastTime || (Math.floor(Date.now()/1000) - 60);
+    const r = await fetch(NTFY + '/' + state.resTopic + '/json?poll=1&since=' + encodeURIComponent(since), {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    const text = await r.text();
+    let maxTime = state.lastTime;
+    text.split('\n').forEach(line=>{
+      line=line.trim(); if(!line) return;
+      let m; try { m=JSON.parse(line); } catch(e){ return; }
+      if (!m || m.event !== 'message') return;
+      const id = String(m.id||'');
+      if (id) { if (state.seen.has(id)) return; state.seen.add(id); if(state.seen.size>400) state.seen = new Set(Array.from(state.seen).slice(-250)); }
+      const t = Number(m.time)||0; if(t>maxTime) maxTime=t;
+      handleResMessage(m);
+    });
+    if (maxTime > 0) state.lastTime = Math.max(0, maxTime - 1);
+  } catch(e) {
+    // ignore transient network error
+  } finally { state.pollBusy = false; }
+}
+function startPolling(){
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  if (state.statusTimer) clearInterval(state.statusTimer);
+  state.pollTimer = setInterval(pollOnce, 2000);
+  state.statusTimer = setInterval(updateStatusUI, 3000);
+  pollOnce();
+}
+
+async function enterChat(save){
+  await setCode(state.code);
+  if (save) localStorage.setItem(LS_CODE, state.code);
+  loadMessages();
+  state.pending = {}; state.seen = new Set();
+  state.lastTime = Math.floor(Date.now()/1000) - 60;
+  // 用服务时间尽量对齐：发一个探针？不需要，手机时间通常准确；给 60s 余量
+  state.lastPing = 0;
+  setConnectedUI(true);
+  renderChat(); updateStatusUI();
+  startPolling();
+}
+
+$('connectBtn').onclick = async () => {
+  const code = $('codeInput').value.trim();
+  $('connectErr').textContent='';
+  if (code.length < 8) { $('connectErr').textContent='连接码不对，请从电脑端神犀 AI 设置里复制完整连接码'; return; }
+  if (!window.crypto || !crypto.subtle) { $('connectErr').textContent='当前页面不是 HTTPS，无法加密签名。请用 https:// 打开本页面。'; return; }
+  state.code = code;
+  await enterChat(true);
+};
+$('codeInput').addEventListener('keydown', e=>{ if(e.key==='Enter') $('connectBtn').click(); });
+$('changeBtn').onclick = () => {
+  if (state.connected) {
+    if (!confirm('断开当前连接并更换连接码？')) return;
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    if (state.statusTimer) clearInterval(state.statusTimer);
+    setConnectedUI(false);
+    state.code=''; state.cmdTopic=''; state.resTopic=''; state.pending={}; state.lastTime=0; state.lastPing=0;
+    localStorage.removeItem(LS_CODE);
+    $('codeInput').value=''; $('connectErr').textContent='';
+  }
+};
+$('sendBtn').onclick = sendMessage;
+
+(async function init(){
+  if (!window.crypto || !crypto.subtle) {
+    $('connectErr').textContent = '请用 https:// 地址打开（本地 file:// 不支持加密签名）';
+  }
+  const saved = localStorage.getItem(LS_CODE);
+  if (saved) { state.code = saved; $('codeInput').value = saved; await enterChat(false); }
+})();
+})();
+</script>
+</body>
+</html>
